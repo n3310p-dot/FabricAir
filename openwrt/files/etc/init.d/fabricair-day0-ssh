@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+STOP=9
+
+start() {
+	[ -s /etc/dropbear/authorized_keys ] || return 0
+	/etc/init.d/firewall restart >/dev/null 2>&1 || true
+	/etc/init.d/dropbear enable >/dev/null 2>&1 || true
+	/etc/init.d/dropbear restart >/dev/null 2>&1 || true
+	/etc/init.d/uhttpd enable >/dev/null 2>&1 || true
+	/etc/init.d/uhttpd restart >/dev/null 2>&1 || true
+}

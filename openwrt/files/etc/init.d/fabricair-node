@@ -1,0 +1,36 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+CONF="fabricair"
+BIN="/usr/bin/fabricair-node-agent"
+
+start_service() {
+	config_load "$CONF"
+	config_get_bool enabled node enabled 1
+	[ "$enabled" = "1" ] || return 0
+
+	config_get endpoint node endpoint "https://fabric.riodvr.com/fabric-communications/fabricair/node/check-in"
+	config_get state_path node state_path "/etc/fabricair/node-state.json"
+	config_get bundle_path node bundle_path "/etc/fabricair/last-known-good-bundle.json"
+	config_get image_version node image_version "openwrt-day0-dev"
+	config_get hardware_profile node hardware_profile "openwrt-x86"
+	config_get interval node interval "30"
+	config_get signing_key node signing_key ""
+
+	procd_open_instance
+	procd_set_param command "$BIN" \
+		-endpoint "$endpoint" \
+		-state "$state_path" \
+		-bundle "$bundle_path" \
+		-image-version "$image_version" \
+		-hardware-profile "$hardware_profile" \
+		-interval "$interval"
+	[ -n "$signing_key" ] && procd_append_param command -signing-key "$signing_key"
+	procd_set_param respawn 30 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}

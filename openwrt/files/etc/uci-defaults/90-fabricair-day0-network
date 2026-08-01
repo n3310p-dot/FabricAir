@@ -1,0 +1,48 @@
+#!/bin/sh
+
+# Day-0 lab image: make every detected Ethernet port request DHCP so the
+# appliance can check in regardless of physical port ordering on x86 mini PCs.
+# Later images will replace this with an intentional WAN/LAN topology.
+
+uci -q delete network.lan
+uci -q delete network.wan
+uci -q delete network.wan6
+uci -q delete firewall.fabricair_day0
+uci -q delete firewall.fabricair_day0_ssh
+
+uci set firewall.fabricair_day0='zone'
+uci set firewall.fabricair_day0.name='fabricair_day0'
+uci set firewall.fabricair_day0.input='ACCEPT'
+uci set firewall.fabricair_day0.output='ACCEPT'
+uci set firewall.fabricair_day0.forward='REJECT'
+
+idx=0
+for devpath in /sys/class/net/eth*; do
+	[ -e "$devpath" ] || continue
+	dev="$(basename "$devpath")"
+	iface="fabricair_${idx}"
+	uci -q delete "network.${iface}"
+	uci set "network.${iface}=interface"
+	uci set "network.${iface}.proto=dhcp"
+	uci set "network.${iface}.device=${dev}"
+	uci add_list "firewall.fabricair_day0.network=${iface}"
+	idx=$((idx + 1))
+done
+
+uci set firewall.fabricair_day0_ssh='rule'
+uci set firewall.fabricair_day0_ssh.name='FabricAir Day0 SSH'
+uci set firewall.fabricair_day0_ssh.src='fabricair_day0'
+uci set firewall.fabricair_day0_ssh.proto='tcp'
+uci set firewall.fabricair_day0_ssh.dest_port='22'
+uci set firewall.fabricair_day0_ssh.target='ACCEPT'
+
+uci -q delete dropbear.@dropbear[0]
+uci add dropbear dropbear
+uci set dropbear.@dropbear[0].PasswordAuth='off'
+uci set dropbear.@dropbear[0].RootPasswordAuth='off'
+uci set dropbear.@dropbear[0].Port='22'
+
+uci commit network
+uci commit firewall
+uci commit dropbear
+exit 0

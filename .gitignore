@@ -1,0 +1,5 @@
+/dist/
+*.img.gz
+*.qcow2
+*.vmdk
+/fabricair-node-agent

@@ -1,0 +1,93 @@
+#!/bin/sh
+
+set -eu
+
+ROOT="/mnt/fabricair-disks"
+STATUS="/var/run/fabricair-storage.json"
+MIN_MB="${FABRICAIR_STORAGE_MIN_MB:-512}"
+TYPES="${FABRICAIR_STORAGE_TYPES:-ext4 ext3 ext2 vfat}"
+
+mkdir -p "$ROOT" "$(dirname "$STATUS")"
+
+is_partition() {
+	case "$1" in
+		sd*[0-9]|vd*[0-9]|xvd*[0-9]|mmcblk*p[0-9]*|nvme*n*p[0-9]*)
+			return 0
+			;;
+	esac
+	return 1
+}
+
+is_mounted() {
+	grep -qsE "^[^ ]*${1}[ ]" /proc/mounts || grep -qsE "^${1}[ ]" /proc/mounts
+}
+
+json_escape() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+tmp="${STATUS}.tmp"
+mounted_count=0
+skipped_count=0
+failed_count=0
+first=1
+
+{
+	printf '{'
+	printf '"mounted":['
+
+	while read -r major minor blocks name; do
+		case "$major" in
+			major|'') continue ;;
+		esac
+
+		is_partition "$name" || continue
+		mb=$((blocks / 1024))
+		dev="/dev/$name"
+		mp="$ROOT/$name"
+
+		if [ "$mb" -lt "$MIN_MB" ]; then
+			skipped_count=$((skipped_count + 1))
+			continue
+		fi
+
+		if is_mounted "$dev"; then
+			skipped_count=$((skipped_count + 1))
+			continue
+		fi
+
+		mkdir -p "$mp"
+		mounted_type=""
+		for type in $TYPES; do
+			if mount -t "$type" -o rw,noatime "$dev" "$mp" >/dev/null 2>&1; then
+				mounted_type="$type"
+				break
+			fi
+		done
+
+		if [ -n "$mounted_type" ]; then
+			[ "$first" -eq 1 ] || printf ','
+			first=0
+			printf '{"device":"%s","mountpoint":"%s","type":"%s","size_mb":%s}' \
+				"$(json_escape "$dev")" \
+				"$(json_escape "$mp")" \
+				"$(json_escape "$mounted_type")" \
+				"$mb"
+			mounted_count=$((mounted_count + 1))
+		else
+			rmdir "$mp" >/dev/null 2>&1 || true
+			failed_count=$((failed_count + 1))
+		fi
+	done < /proc/partitions
+
+	printf ']'
+	printf ',"mounted_count":%s' "$mounted_count"
+	printf ',"skipped_count":%s' "$skipped_count"
+	printf ',"failed_count":%s' "$failed_count"
+	printf ',"min_mb":%s' "$MIN_MB"
+	printf ',"types":"%s"' "$(json_escape "$TYPES")"
+	printf '}'
+	printf '\n'
+} > "$tmp"
+
+mv "$tmp" "$STATUS"

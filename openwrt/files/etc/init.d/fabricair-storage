@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+
+START=94
+STOP=8
+
+start() {
+	/usr/sbin/fabricair-storage-discover >/dev/null 2>&1 || true
+}
